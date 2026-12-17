@@ -79,6 +79,40 @@ class ApiService {
     }
   }
 
+  // Mark the trip complete after its driving events have been uploaded.
+  static Future<Map<String, dynamic>> completeTrip(
+    String tripId,
+  ) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse(
+              '${ApiConfig.baseUrl}/trips/$tripId/complete',
+            ),
+          )
+          .timeout(const Duration(seconds: 15));
+
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode == 200) {
+        return {
+          'success': true,
+          'data': data,
+        };
+      }
+
+      return {
+        'success': false,
+        'message': data['detail'] ?? 'Failed to complete trip',
+      };
+    } catch (e) {
+      return {
+        'success': false,
+        'message': e.toString(),
+      };
+    }
+  }
+
   // Upload a driving event to the backend.
   static Future<Map<String, dynamic>> uploadDrivingEvent(
     String tripId,
