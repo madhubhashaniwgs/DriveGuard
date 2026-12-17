@@ -5,16 +5,32 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
+from bson import ObjectId
 from fastapi import HTTPException
 
 import routes.trips as trips
 from models.trip import TripCreate
 
 
+USER_ID = "507f1f77bcf86cd799439011"
+TEST_USER = {
+    "id": USER_ID,
+    "name": "Test User",
+    "email": "user@example.com",
+}
+
+
 class TripCompletionTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        self.user = dict(TEST_USER)
+        self.owner = {
+            "_id": ObjectId(USER_ID),
+            "name": "Test User",
+            "email": "user@example.com",
+        }
         self.trip = {
             "trip_id": "trip-123",
+            "user_id": USER_ID,
             "start_time": "2026-12-17T17:45:00",
             "end_time": "2026-12-17T18:00:00",
             "duration_seconds": 900,
@@ -50,9 +66,13 @@ class TripCompletionTests(unittest.IsolatedAsyncioTestCase):
         self.events_collection = SimpleNamespace(
             find=unittest.mock.Mock(return_value=copy.deepcopy(self.events))
         )
+        self.users_collection = SimpleNamespace(
+            find_one=unittest.mock.Mock(return_value=copy.deepcopy(self.owner))
+        )
         self.database = SimpleNamespace(
             trips=self.trips_collection,
             driving_events=self.events_collection,
+            users=self.users_collection,
         )
         self.database_patch = patch.object(trips, "db", self.database)
         self.database_patch.start()
@@ -69,7 +89,7 @@ class TripCompletionTests(unittest.IsolatedAsyncioTestCase):
         sender_patch = patch.object(trips, "_send_n8n_notification", sender)
         sender_patch.start()
         self.addCleanup(sender_patch.stop)
-        return await trips.complete_trip("trip-123")
+        return await trips.complete_trip("trip-123", self.user)
 
     async def test_completion_sends_saved_trip_and_multiple_event_payload(self):
         sender = AsyncMock()
@@ -79,6 +99,8 @@ class TripCompletionTests(unittest.IsolatedAsyncioTestCase):
         sender.assert_awaited_once_with(
             {
                 "trip_id": "trip-123",
+                "recipient_email": "user@example.com",
+                "user_name": "Test User",
                 "distance_km": 12.5,
                 "duration_seconds": 900,
                 "average_speed_kmh": 50.0,
@@ -145,7 +167,8 @@ class TripCompletionTests(unittest.IsolatedAsyncioTestCase):
                 max_speed_kmh=75.0,
                 overall_status="Driving Events Detected",
                 event_count=2,
-            )
+            ),
+            self.user,
         )
 
         result = await self._complete_with_mock_sender(sender)
@@ -165,6 +188,8 @@ class TripCompletionTests(unittest.IsolatedAsyncioTestCase):
         sender.assert_awaited_once_with(
             {
                 "trip_id": "trip-123",
+                "recipient_email": "user@example.com",
+                "user_name": "Test User",
                 "distance_km": 12.5,
                 "duration_seconds": 900,
                 "average_speed_kmh": 50.0,
@@ -172,6 +197,20 @@ class TripCompletionTests(unittest.IsolatedAsyncioTestCase):
                 "driving_events": [],
             }
         )
+        self.assertEqual(result["notification_status"], "sent")
+
+    async def test_missing_owner_record_uses_safe_defaults(self):
+        self.users_collection.find_one.return_value = None
+        self.trip["event_count"] = 0
+        self.trips_collection.find_one.return_value = self.trip
+        self.events_collection.find.return_value = []
+        sender = AsyncMock()
+
+        result = await self._complete_with_mock_sender(sender)
+
+        payload = sender.await_args.args[0]
+        self.assertIsNone(payload["recipient_email"])
+        self.assertEqual(payload["user_name"], "Driver")
         self.assertEqual(result["notification_status"], "sent")
 
 
