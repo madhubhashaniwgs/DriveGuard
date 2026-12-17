@@ -1,10 +1,12 @@
 from fastapi import FastAPI
 
 from database import client
+from routes.auth import router as auth_router
 from routes.trips import router as trips_router
 
 app = FastAPI(title="DriveGuard API")
 
+app.include_router(auth_router)
 app.include_router(trips_router)
 
 
