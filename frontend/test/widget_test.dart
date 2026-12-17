@@ -1,13 +1,17 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:driveguard/main.dart';
+import 'package:driveguard/screens/auth_gate.dart';
+import 'package:driveguard/services/auth_service.dart';
 
 void main() {
-  testWidgets('App launches and shows the landing screen', (
+  testWidgets('Unauthenticated user sees the landing screen', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const DriveGuardApp());
-    await tester.pump();
+    final auth = AuthService(storage: MemoryTokenStorage());
+
+    await tester.pumpWidget(MaterialApp(home: AuthGate(auth: auth)));
+    await tester.pumpAndSettle();
 
     expect(find.text('GET STARTED'), findsOneWidget);
     expect(find.text('Safer Drives. Smarter Journeys.'), findsOneWidget);
