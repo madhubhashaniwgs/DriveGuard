@@ -1,7 +1,7 @@
-
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
+import '../services/auth_service.dart';
 import '../models/trip_analytics_data.dart';
 import 'active_trip_screen.dart';
 import 'trip_history_screen.dart';
@@ -25,6 +25,26 @@ class _HomeScreenState extends State<HomeScreen> {
     TripAnalyticsScreen(),
   ];
 
+  @override
+  void initState() {
+    super.initState();
+    AuthService.instance.addListener(_onAuthChanged);
+  }
+
+  // If the session expires or is revoked while this screen is open,
+  // return to the unauthenticated flow.
+  void _onAuthChanged() {
+    if (!AuthService.instance.isAuthenticated && mounted) {
+      Navigator.popUntil(context, (route) => route.isFirst);
+    }
+  }
+
+  @override
+  void dispose() {
+    AuthService.instance.removeListener(_onAuthChanged);
+    super.dispose();
+  }
+
   void _onItemTapped(int index) {
     setState(() {
       _selectedIndex = index;
@@ -34,10 +54,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(
-        index: _selectedIndex,
-        children: _screens,
-      ),
+      body: IndexedStack(index: _selectedIndex, children: _screens),
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _selectedIndex,
         onTap: _onItemTapped,
@@ -90,6 +107,34 @@ class _HomeTabState extends State<_HomeTab> {
     _loadAnalytics();
   }
 
+  Future<void> _confirmLogout() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Log Out?'),
+        content: const Text(
+          'You will need to log in again to view your trips.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('CANCEL'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('LOG OUT', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      await AuthService.instance.logout();
+      if (!mounted) return;
+      Navigator.popUntil(context, (route) => route.isFirst);
+    }
+  }
+
   // Fetch analytics data from the backend.
   Future<void> _loadAnalytics() async {
     if (!mounted) return;
@@ -111,8 +156,7 @@ class _HomeTabState extends State<_HomeTab> {
         });
       } else {
         setState(() {
-          _errorMessage =
-              result['message'] ?? 'Failed to load analytics';
+          _errorMessage = result['message'] ?? 'Failed to load analytics';
           _isLoading = false;
         });
       }
@@ -156,6 +200,11 @@ class _HomeTabState extends State<_HomeTab> {
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Refresh dashboard',
           ),
+          IconButton(
+            onPressed: _confirmLogout,
+            icon: const Icon(Icons.logout_rounded),
+            tooltip: 'Log out',
+          ),
         ],
       ),
       body: Container(
@@ -171,10 +220,7 @@ class _HomeTabState extends State<_HomeTab> {
               children: [
                 const Text(
                   'Smart Driving Monitor',
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: Color(0xFF666666),
-                  ),
+                  style: TextStyle(fontSize: 16, color: Color(0xFF666666)),
                 ),
 
                 const SizedBox(height: 20),
@@ -189,11 +235,7 @@ class _HomeTabState extends State<_HomeTab> {
                   ),
                   child: const Column(
                     children: [
-                      Icon(
-                        Icons.directions_car,
-                        size: 55,
-                        color: Colors.white,
-                      ),
+                      Icon(Icons.directions_car, size: 55, color: Colors.white),
                       SizedBox(height: 12),
                       Text(
                         'Ready to Drive',
@@ -272,10 +314,10 @@ class _HomeTabState extends State<_HomeTab> {
                         value: _isLoading
                             ? '...'
                             : _analytics != null
-                                ? _formatDrivingTime(
-                                    _analytics!.totalDrivingTimeSeconds,
-                                  )
-                                : '—',
+                            ? _formatDrivingTime(
+                                _analytics!.totalDrivingTimeSeconds,
+                              )
+                            : '—',
                         icon: Icons.access_time_rounded,
                       ),
                     ),
@@ -286,9 +328,7 @@ class _HomeTabState extends State<_HomeTab> {
                 if (_isLoading && _analytics == null) ...[
                   const SizedBox(height: 20),
                   const Center(
-                    child: CircularProgressIndicator(
-                      color: Color(0xFFFF9800),
-                    ),
+                    child: CircularProgressIndicator(color: Color(0xFFFF9800)),
                   ),
                 ],
 
@@ -329,22 +369,19 @@ class _HomeTabState extends State<_HomeTab> {
                   width: double.infinity,
                   height: 55,
                   child: ElevatedButton.icon(
-                   onPressed: () {
+                    onPressed: () {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (context) => ActiveTripScreen(
-                            onTripCompleted: _loadAnalytics,
-                          ),
+                          builder: (context) =>
+                              ActiveTripScreen(onTripCompleted: _loadAnalytics),
                         ),
                       );
                     },
                     icon: const Icon(Icons.play_arrow),
                     label: const Text(
                       'START TRIP',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                      ),
+                      style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFFFF9800),
@@ -395,11 +432,7 @@ class _StatCard extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Icon(
-            icon,
-            color: const Color(0xFFFF9800),
-            size: 30,
-          ),
+          Icon(icon, color: const Color(0xFFFF9800), size: 30),
           const SizedBox(height: 8),
           Text(
             value,
@@ -414,10 +447,7 @@ class _StatCard extends StatelessWidget {
           Text(
             title,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Color(0xFF666666),
-              fontSize: 12,
-            ),
+            style: const TextStyle(color: Color(0xFF666666), fontSize: 12),
           ),
         ],
       ),

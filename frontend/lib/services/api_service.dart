@@ -19,6 +19,23 @@ class ApiService {
   /// Timeout applied to every request.
   static Duration requestTimeout = const Duration(seconds: 15);
 
+  /// JWT bearer token attached to protected requests. Managed by
+  /// AuthService; null when the user is logged out.
+  static String? authToken;
+
+  /// Invoked when a protected request returns 401 so the app can end
+  /// the session. Set by AuthService.
+  static void Function()? onUnauthorized;
+
+  static Map<String, String> _headers([Map<String, String>? extra]) {
+    final headers = <String, String>{...?extra};
+    final token = authToken;
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+    return headers;
+  }
+
   static Map<String, dynamic> _success(dynamic data) => {
     'success': true,
     'data': data,
@@ -89,6 +106,10 @@ class ApiService {
       );
     }
 
+    if (response.statusCode == 401 && authToken != null) {
+      onUnauthorized?.call();
+    }
+
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return _success(data);
     }
@@ -103,7 +124,52 @@ class ApiService {
 
   // Check backend and database connection.
   static Future<Map<String, dynamic>> checkHealth() {
-    return _requestJson((c) => c.get(Uri.parse(ApiConfig.healthUrl)));
+    return _requestJson(
+      (c) => c.get(Uri.parse(ApiConfig.healthUrl), headers: _headers()),
+    );
+  }
+
+  // Register a new user account.
+  static Future<Map<String, dynamic>> register({
+    required String name,
+    required String email,
+    required String password,
+    required String confirmPassword,
+  }) {
+    return _requestJson(
+      (c) => c.post(
+        Uri.parse('${ApiConfig.baseUrl}/auth/register'),
+        headers: _headers({'Content-Type': 'application/json'}),
+        body: jsonEncode({
+          'name': name,
+          'email': email,
+          'password': password,
+          'confirm_password': confirmPassword,
+        }),
+      ),
+    );
+  }
+
+  // Log in with email and password.
+  static Future<Map<String, dynamic>> login({
+    required String email,
+    required String password,
+  }) {
+    return _requestJson(
+      (c) => c.post(
+        Uri.parse('${ApiConfig.baseUrl}/auth/login'),
+        headers: _headers({'Content-Type': 'application/json'}),
+        body: jsonEncode({'email': email, 'password': password}),
+      ),
+    );
+  }
+
+  // Fetch the profile of the currently authenticated user.
+  static Future<Map<String, dynamic>> getCurrentUser() {
+    return _requestJson(
+      (c) =>
+          c.get(Uri.parse('${ApiConfig.baseUrl}/auth/me'), headers: _headers()),
+    );
   }
 
   // Upload a completed trip to the backend.
@@ -116,7 +182,7 @@ class ApiService {
     return _requestJson(
       (c) => c.post(
         Uri.parse('${ApiConfig.baseUrl}/trips/'),
-        headers: const {'Content-Type': 'application/json'},
+        headers: _headers({'Content-Type': 'application/json'}),
         body: jsonEncode(tripJson),
       ),
     );
@@ -125,7 +191,10 @@ class ApiService {
   // Mark the trip complete after its driving events have been uploaded.
   static Future<Map<String, dynamic>> completeTrip(String tripId) {
     return _requestJson(
-      (c) => c.post(Uri.parse('${ApiConfig.baseUrl}/trips/$tripId/complete')),
+      (c) => c.post(
+        Uri.parse('${ApiConfig.baseUrl}/trips/$tripId/complete'),
+        headers: _headers(),
+      ),
     );
   }
 
@@ -137,7 +206,7 @@ class ApiService {
     return _requestJson(
       (c) => c.post(
         Uri.parse('${ApiConfig.baseUrl}/trips/$tripId/events'),
-        headers: const {'Content-Type': 'application/json'},
+        headers: _headers({'Content-Type': 'application/json'}),
         body: jsonEncode({
           'type': event.type.name,
           'timestamp': event.timestamp.toIso8601String(),
@@ -150,7 +219,8 @@ class ApiService {
   // Fetch all trips from the backend.
   static Future<Map<String, dynamic>> getTrips() async {
     final result = await _requestJson(
-      (c) => c.get(Uri.parse('${ApiConfig.baseUrl}/trips/')),
+      (c) =>
+          c.get(Uri.parse('${ApiConfig.baseUrl}/trips/'), headers: _headers()),
     );
 
     if (result['success'] != true) return result;
@@ -179,14 +249,20 @@ class ApiService {
   // Fetch a single trip from the backend.
   static Future<Map<String, dynamic>> getTripDetails(String tripId) {
     return _requestJson(
-      (c) => c.get(Uri.parse('${ApiConfig.baseUrl}/trips/$tripId')),
+      (c) => c.get(
+        Uri.parse('${ApiConfig.baseUrl}/trips/$tripId'),
+        headers: _headers(),
+      ),
     );
   }
 
   // Fetch driving events for a specific trip.
   static Future<Map<String, dynamic>> getDrivingEvents(String tripId) async {
     final result = await _requestJson(
-      (c) => c.get(Uri.parse('${ApiConfig.baseUrl}/trips/$tripId/events')),
+      (c) => c.get(
+        Uri.parse('${ApiConfig.baseUrl}/trips/$tripId/events'),
+        headers: _headers(),
+      ),
     );
 
     if (result['success'] != true) return result;
@@ -215,7 +291,10 @@ class ApiService {
   // Fetch trip analytics from the backend.
   static Future<Map<String, dynamic>> getTripAnalytics() async {
     final result = await _requestJson(
-      (c) => c.get(Uri.parse('${ApiConfig.baseUrl}/trips/analytics/')),
+      (c) => c.get(
+        Uri.parse('${ApiConfig.baseUrl}/trips/analytics/'),
+        headers: _headers(),
+      ),
     );
 
     if (result['success'] != true) return result;

@@ -1,6 +1,8 @@
-
 import 'package:flutter/material.dart';
+
+import '../services/auth_service.dart';
 import 'home_screen.dart';
+import 'login_screen.dart';
 
 class LandingScreen extends StatelessWidget {
   const LandingScreen({super.key});
@@ -9,10 +11,13 @@ class LandingScreen extends StatelessWidget {
   static const Color backgroundColor = Color(0xFFFFF8E1);
 
   void _getStarted(BuildContext context) {
+    final authenticated = AuthService.instance.isAuthenticated;
+
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
-        builder: (_) => const HomeScreen(),
+        builder: (_) =>
+            authenticated ? const HomeScreen() : const LoginScreen(),
       ),
     );
   }
@@ -48,22 +53,15 @@ class LandingScreen extends StatelessWidget {
               // App name
               RichText(
                 text: const TextSpan(
-                  style: TextStyle(
-                    fontSize: 34,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: TextStyle(fontSize: 34, fontWeight: FontWeight.bold),
                   children: [
                     TextSpan(
                       text: 'Drive',
-                      style: TextStyle(
-                        color: Color(0xFF212121),
-                      ),
+                      style: TextStyle(color: Color(0xFF212121)),
                     ),
                     TextSpan(
                       text: 'Guard',
-                      style: TextStyle(
-                        color: primaryOrange,
-                      ),
+                      style: TextStyle(color: primaryOrange),
                     ),
                   ],
                 ),
@@ -169,10 +167,7 @@ class LandingScreen extends StatelessWidget {
 
               const Text(
                 'Drive Safe  •  Drive Smart',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: Color(0xFF999999),
-                ),
+                style: TextStyle(fontSize: 13, color: Color(0xFF999999)),
               ),
 
               const Spacer(),
