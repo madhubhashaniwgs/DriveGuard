@@ -218,6 +218,20 @@ class _HomeTabState extends State<_HomeTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if ((AuthService.instance.user?['name'] as String?)
+                        ?.isNotEmpty ==
+                    true)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      'Hi, ${AuthService.instance.user!['name']}',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF212121),
+                      ),
+                    ),
+                  ),
                 const Text(
                   'Smart Driving Monitor',
                   style: TextStyle(fontSize: 16, color: Color(0xFF666666)),
