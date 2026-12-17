@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 
 import '../models/trip_history_data.dart';
@@ -14,8 +13,6 @@ class TripHistoryScreen extends StatefulWidget {
 }
 
 class _TripHistoryScreenState extends State<TripHistoryScreen> {
- 
-
   List<TripHistoryData> _trips = [];
   bool _isLoading = true;
   String? _errorMessage;
@@ -24,9 +21,7 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
   void initState() {
     super.initState();
 
-    TripDataRefreshService.refreshNotifier.addListener(
-      _onTripDataChanged,
-    );
+    TripDataRefreshService.refreshNotifier.addListener(_onTripDataChanged);
 
     _loadTrips();
   }
@@ -46,14 +41,15 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
     if (!mounted) return;
 
     if (result['success'] == true) {
+      final trips = result['data'] as List<TripHistoryData>;
+      trips.sort((a, b) => b.startTime.compareTo(a.startTime));
       setState(() {
-        _trips = result['data'] as List<TripHistoryData>;
+        _trips = trips;
         _isLoading = false;
       });
     } else {
       setState(() {
-        _errorMessage =
-            result['message'] ?? 'Failed to load trip history.';
+        _errorMessage = result['message'] ?? 'Failed to load trip history.';
         _isLoading = false;
       });
     }
@@ -82,9 +78,7 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
 
   @override
   void dispose() {
-    TripDataRefreshService.refreshNotifier.removeListener(
-      _onTripDataChanged,
-    );
+    TripDataRefreshService.refreshNotifier.removeListener(_onTripDataChanged);
 
     super.dispose();
   }
@@ -113,43 +107,35 @@ class _TripHistoryScreenState extends State<TripHistoryScreen> {
         child: SafeArea(
           child: _isLoading
               ? const Center(
-                  child: CircularProgressIndicator(
-                    color: Color(0xFFFF9800),
-                  ),
+                  child: CircularProgressIndicator(color: Color(0xFFFF9800)),
                 )
               : _errorMessage != null
-                  ? _ErrorHistory(
-                      message: _errorMessage!,
-                      onRetry: _loadTrips,
-                    )
-                  : _trips.isEmpty
-                      ? const _EmptyHistory()
-                      : RefreshIndicator(
-                          color: const Color(0xFFFF9800),
-                          onRefresh: _loadTrips,
-                          child: ListView.separated(
-                            padding: const EdgeInsets.all(20),
-                            itemCount: _trips.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 14),
-                            itemBuilder: (context, index) {
-                              final trip = _trips[index];
+              ? _ErrorHistory(message: _errorMessage!, onRetry: _loadTrips)
+              : _trips.isEmpty
+              ? const _EmptyHistory()
+              : RefreshIndicator(
+                  color: const Color(0xFFFF9800),
+                  onRefresh: _loadTrips,
+                  child: ListView.separated(
+                    padding: const EdgeInsets.all(20),
+                    itemCount: _trips.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 14),
+                    itemBuilder: (context, index) {
+                      final trip = _trips[index];
 
-                              return _TripHistoryCard(
-                                trip: trip,
-                                date: _formatDate(trip.startTime),
-                                duration:
-                                    _formatDuration(trip.duration),
-                              );
-                            },
-                          ),
-                        ),
+                      return _TripHistoryCard(
+                        trip: trip,
+                        date: _formatDate(trip.startTime),
+                        duration: _formatDuration(trip.duration),
+                      );
+                    },
+                  ),
+                ),
         ),
       ),
     );
   }
 }
-
 
 class _TripHistoryCard extends StatelessWidget {
   final TripHistoryData trip;
@@ -185,9 +171,7 @@ class _TripHistoryCard extends StatelessWidget {
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (_) => TripDetailsScreen(
-                tripId: trip.tripId,
-              ),
+              builder: (_) => TripDetailsScreen(tripId: trip.tripId),
             ),
           );
         },
@@ -268,10 +252,7 @@ class _TripHistoryCard extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(
-              Icons.chevron_right_rounded,
-              color: Color(0xFF999999),
-            ),
+            const Icon(Icons.chevron_right_rounded, color: Color(0xFF999999)),
           ],
         ),
       ),
@@ -279,15 +260,11 @@ class _TripHistoryCard extends StatelessWidget {
   }
 }
 
-
 class _ErrorHistory extends StatelessWidget {
   final String message;
   final VoidCallback onRetry;
 
-  const _ErrorHistory({
-    required this.message,
-    required this.onRetry,
-  });
+  const _ErrorHistory({required this.message, required this.onRetry});
 
   @override
   Widget build(BuildContext context) {
@@ -305,18 +282,13 @@ class _ErrorHistory extends StatelessWidget {
             const SizedBox(height: 16),
             const Text(
               'Unable to Load Trips',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
             Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Color(0xFF777777),
-              ),
+              style: const TextStyle(color: Color(0xFF777777)),
             ),
             const SizedBox(height: 20),
             ElevatedButton.icon(
@@ -371,10 +343,7 @@ class _EmptyHistory extends StatelessWidget {
             const Text(
               'Your completed trips will appear here.',
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14,
-                color: Color(0xFF777777),
-              ),
+              style: TextStyle(fontSize: 14, color: Color(0xFF777777)),
             ),
           ],
         ),

@@ -385,6 +385,18 @@ Future<void> _cancelTrip() async {
       'Success: $successfulUploads, Failed: $failedUploads',
     );
 
+    if (failedUploads == 0) {
+      final completionResult = await ApiService.completeTrip(
+        completedTrip.tripId,
+      );
+      if (completionResult['success'] != true) {
+        debugPrint(
+          'Trip completion notification request failed: '
+          '${completionResult['message']}',
+        );
+      }
+    }
+
     // Notify all screens after the trip and event uploads.
     TripDataRefreshService.notifyTripDataChanged();
 

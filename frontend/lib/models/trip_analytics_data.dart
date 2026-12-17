@@ -1,4 +1,3 @@
-
 import 'trip_history_data.dart';
 
 class TripAnalyticsData {
@@ -31,34 +30,24 @@ class TripAnalyticsData {
       totalTrips: (json['total_trips'] as num?)?.toInt() ?? 0,
       totalDrivingTimeSeconds:
           (json['total_driving_time_seconds'] as num?)?.toInt() ?? 0,
-      totalDistanceKm:
-          (json['total_distance_km'] as num?)?.toDouble() ?? 0.0,
-      averageSpeedKmh:
-          (json['average_speed_kmh'] as num?)?.toDouble() ?? 0.0,
-      maxSpeedKmh:
-          (json['max_speed_kmh'] as num?)?.toDouble() ?? 0.0,
+      totalDistanceKm: (json['total_distance_km'] as num?)?.toDouble() ?? 0.0,
+      averageSpeedKmh: (json['average_speed_kmh'] as num?)?.toDouble() ?? 0.0,
+      maxSpeedKmh: (json['max_speed_kmh'] as num?)?.toDouble() ?? 0.0,
       totalEvents: (json['total_events'] as num?)?.toInt() ?? 0,
       smoothTrips: (json['smooth_trips'] as num?)?.toInt() ?? 0,
       tripsWithEvents: (json['trips_with_events'] as num?)?.toInt() ?? 0,
       eventBreakdown: Map<String, int>.from(
         (json['event_breakdown'] as Map?)?.map(
-              (key, value) => MapEntry(
-                key.toString(),
-                (value as num).toInt(),
-              ),
+              (key, value) =>
+                  MapEntry(key.toString(), (value as num?)?.toInt() ?? 0),
             ) ??
             {},
       ),
       recentTrips: (json['recent_trips'] as List<dynamic>? ?? [])
-          .map(
-            (trip) => TripHistoryData.fromJson(
-              trip as Map<String, dynamic>,
-            ),
-          )
+          .map((trip) => TripHistoryData.fromJson(trip as Map<String, dynamic>))
           .toList(),
     );
   }
 
-  Duration get totalDrivingTime =>
-      Duration(seconds: totalDrivingTimeSeconds);
+  Duration get totalDrivingTime => Duration(seconds: totalDrivingTimeSeconds);
 }
