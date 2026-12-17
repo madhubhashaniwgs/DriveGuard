@@ -1,3 +1,8 @@
+import logging
+import os
+from datetime import datetime, timezone
+
+import httpx
 from fastapi import APIRouter, HTTPException
 
 from database import db
@@ -5,10 +10,43 @@ from models.driving_event import DrivingEventCreate
 from models.trip import TripCreate
 
 
+logger = logging.getLogger(__name__)
+N8N_WEBHOOK_URL = os.getenv("N8N_WEBHOOK_URL")
+
 router = APIRouter(
     prefix="/trips",
     tags=["Trips"],
 )
+
+
+async def _send_n8n_notification(payload: dict):
+    if not N8N_WEBHOOK_URL:
+        raise RuntimeError("N8N_WEBHOOK_URL is not configured")
+
+    timeout = httpx.Timeout(5.0, connect=2.0)
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        response = await client.post(N8N_WEBHOOK_URL, json=payload)
+        response.raise_for_status()
+
+
+def _is_completed_trip(trip: dict) -> bool:
+    start_time = trip.get("start_time")
+    end_time = trip.get("end_time")
+
+    try:
+        if isinstance(start_time, str):
+            start_time = datetime.fromisoformat(start_time)
+        if isinstance(end_time, str):
+            end_time = datetime.fromisoformat(end_time)
+    except ValueError:
+        return False
+
+    return (
+        isinstance(start_time, datetime)
+        and isinstance(end_time, datetime)
+        and end_time > start_time
+        and trip.get("duration_seconds", 0) > 0
+    )
 
 
 @router.post("/")
@@ -22,6 +60,92 @@ def create_trip(trip: TripCreate):
         "trip_id": trip.trip_id,
         "database_id": str(result.inserted_id),
     }
+
+
+@router.post("/{trip_id}/complete")
+async def complete_trip(trip_id: str):
+    trip = db.trips.find_one({"trip_id": trip_id})
+
+    if trip is None:
+        raise HTTPException(status_code=404, detail="Trip not found")
+
+    events = list(db.driving_events.find({"trip_id": trip_id}))
+    if (
+        not _is_completed_trip(trip)
+        or trip.get("event_count") != len(events)
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Trip and all driving events must be saved before completion",
+        )
+
+    claimed = db.trips.update_one(
+        {
+            "trip_id": trip_id,
+            "notification_status": {"$exists": False},
+        },
+        {
+            "$set": {
+                "notification_status": "sending",
+                "notification_attempted_at": datetime.now(timezone.utc),
+            }
+        },
+    )
+    if claimed.matched_count == 0:
+        return {
+            "message": "Trip completion was already processed",
+            "trip_id": trip_id,
+            "notification_status": "already_processed",
+        }
+
+    payload = {
+        "trip_id": trip["trip_id"],
+        "distance_km": trip["distance_km"],
+        "duration_seconds": trip["duration_seconds"],
+        "average_speed_kmh": trip["average_speed_kmh"],
+        "max_speed_kmh": trip["max_speed_kmh"],
+        "driving_events": [
+            {
+                "event_type": event["type"],
+                "timestamp": (
+                    event["timestamp"].isoformat()
+                    if isinstance(event["timestamp"], datetime)
+                    else event["timestamp"]
+                ),
+                "value": event["value"],
+            }
+            for event in events
+        ],
+    }
+
+    try:
+        await _send_n8n_notification(payload)
+    except (httpx.HTTPError, RuntimeError) as error:
+        logger.warning(
+            "n8n notification failed for trip %s (%s)",
+            trip_id,
+            type(error).__name__,
+        )
+        db.trips.update_one(
+            {"trip_id": trip_id},
+            {"$set": {"notification_status": "failed"}},
+        )
+        return {
+            "message": "Trip completed; notification delivery failed",
+            "trip_id": trip_id,
+            "notification_status": "failed",
+        }
+
+    db.trips.update_one(
+        {"trip_id": trip_id},
+        {"$set": {"notification_status": "sent"}},
+    )
+    return {
+        "message": "Trip completed successfully",
+        "trip_id": trip_id,
+        "notification_status": "sent",
+    }
+
 
 @router.get("/")
 def get_trips():
