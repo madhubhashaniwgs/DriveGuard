@@ -3,8 +3,10 @@ import os
 from datetime import datetime, timezone
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from bson import ObjectId
+from fastapi import APIRouter, Depends, HTTPException
 
+from auth import get_current_user
 from database import db
 from models.driving_event import DrivingEventCreate
 from models.trip import TripCreate
@@ -49,9 +51,26 @@ def _is_completed_trip(trip: dict) -> bool:
     )
 
 
+def _find_owned_trip(trip_id: str, user_id: str):
+    """Return the trip only if it belongs to the user.
+
+    Returns None for missing trips and for trips owned by someone
+    else (including legacy trips without user_id), so callers can
+    uniformly respond 404 without revealing existence.
+    """
+    return db.trips.find_one(
+        {"trip_id": trip_id, "user_id": user_id}
+    )
+
+
 @router.post("/")
-def create_trip(trip: TripCreate):
+def create_trip(
+    trip: TripCreate,
+    user: dict = Depends(get_current_user),
+):
     trip_document = trip.model_dump(mode="json")
+    # Ownership always comes from the verified token, never the client.
+    trip_document["user_id"] = user["id"]
 
     result = db.trips.insert_one(trip_document)
 
@@ -63,8 +82,11 @@ def create_trip(trip: TripCreate):
 
 
 @router.post("/{trip_id}/complete")
-async def complete_trip(trip_id: str):
-    trip = db.trips.find_one({"trip_id": trip_id})
+async def complete_trip(
+    trip_id: str,
+    user: dict = Depends(get_current_user),
+):
+    trip = _find_owned_trip(trip_id, user["id"])
 
     if trip is None:
         raise HTTPException(status_code=404, detail="Trip not found")
@@ -82,6 +104,7 @@ async def complete_trip(trip_id: str):
     claimed = db.trips.update_one(
         {
             "trip_id": trip_id,
+            "user_id": user["id"],
             "notification_status": {"$exists": False},
         },
         {
@@ -98,8 +121,16 @@ async def complete_trip(trip_id: str):
             "notification_status": "already_processed",
         }
 
+    # Recipient details come from the authenticated user's database
+    # record; never trust client-supplied email addresses.
+    owner = db.users.find_one({"_id": ObjectId(user["id"])})
+    recipient_email = (owner or {}).get("email")
+    user_name = (owner or {}).get("name") or "Driver"
+
     payload = {
         "trip_id": trip["trip_id"],
+        "recipient_email": recipient_email,
+        "user_name": user_name,
         "distance_km": trip["distance_km"],
         "duration_seconds": trip["duration_seconds"],
         "average_speed_kmh": trip["average_speed_kmh"],
@@ -127,7 +158,7 @@ async def complete_trip(trip_id: str):
             type(error).__name__,
         )
         db.trips.update_one(
-            {"trip_id": trip_id},
+            {"trip_id": trip_id, "user_id": user["id"]},
             {"$set": {"notification_status": "failed"}},
         )
         return {
@@ -137,7 +168,7 @@ async def complete_trip(trip_id: str):
         }
 
     db.trips.update_one(
-        {"trip_id": trip_id},
+        {"trip_id": trip_id, "user_id": user["id"]},
         {"$set": {"notification_status": "sent"}},
     )
     return {
@@ -148,8 +179,8 @@ async def complete_trip(trip_id: str):
 
 
 @router.get("/")
-def get_trips():
-    trips = list(db.trips.find())
+def get_trips(user: dict = Depends(get_current_user)):
+    trips = list(db.trips.find({"user_id": user["id"]}))
 
     for trip in trips:
         trip["_id"] = str(trip["_id"])
@@ -159,9 +190,12 @@ def get_trips():
     }
 
 @router.get("/analytics/")
-def get_trip_analytics():
-    trips = list(db.trips.find())
-    events = list(db.driving_events.find())
+def get_trip_analytics(user: dict = Depends(get_current_user)):
+    trips = list(db.trips.find({"user_id": user["id"]}))
+    trip_ids = [trip["trip_id"] for trip in trips]
+    events = list(
+        db.driving_events.find({"trip_id": {"$in": trip_ids}})
+    ) if trip_ids else []
 
     total_trips = len(trips)
 
@@ -246,8 +280,11 @@ def get_trip_analytics():
     }
 
 @router.get("/{trip_id}")
-def get_trip(trip_id: str):
-    trip = db.trips.find_one({"trip_id": trip_id})
+def get_trip(
+    trip_id: str,
+    user: dict = Depends(get_current_user),
+):
+    trip = _find_owned_trip(trip_id, user["id"])
 
     if trip is None:
         raise HTTPException(
@@ -264,9 +301,9 @@ def get_trip(trip_id: str):
 def create_driving_event(
     trip_id: str,
     event: DrivingEventCreate,
+    user: dict = Depends(get_current_user),
 ):
-    
-    trip = db.trips.find_one({"trip_id": trip_id})
+    trip = _find_owned_trip(trip_id, user["id"])
 
     if trip is None:
         raise HTTPException(
@@ -276,11 +313,12 @@ def create_driving_event(
 
     event_document = event.model_dump(mode="json")
     event_document["trip_id"] = trip_id
+    event_document["user_id"] = user["id"]
 
     result = db.driving_events.insert_one(event_document)
 
     db.trips.update_one(
-        {"trip_id": trip_id},
+        {"trip_id": trip_id, "user_id": user["id"]},
         {"$inc": {"event_count": 1}},
     )
 
@@ -290,11 +328,13 @@ def create_driving_event(
         "trip_id": trip_id,
     }
 
-    
-@router.get("/{trip_id}/events")
-def get_driving_events(trip_id: str):
 
-    trip = db.trips.find_one({"trip_id": trip_id})
+@router.get("/{trip_id}/events")
+def get_driving_events(
+    trip_id: str,
+    user: dict = Depends(get_current_user),
+):
+    trip = _find_owned_trip(trip_id, user["id"])
 
     if trip is None:
         raise HTTPException(
