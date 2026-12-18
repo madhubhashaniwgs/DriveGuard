@@ -53,12 +53,12 @@ void main() {
       final storage = MemoryTokenStorage();
       final svc = AuthService(storage: storage);
 
-      final ok = await svc.login(
+      final error = await svc.login(
         email: 'user@example.com',
         password: 'password123',
       );
 
-      expect(ok, isTrue);
+      expect(error, isNull);
       expect(svc.isAuthenticated, isTrue);
       expect(svc.user?['email'], 'user@example.com');
       expect(ApiService.authToken, 'test-jwt-token');
@@ -66,16 +66,98 @@ void main() {
       service; // keep helper referenced
     });
 
-    test('failure returns false and stays logged out', () async {
+    test('invalid credentials return a friendly error', () async {
       mockJson({'detail': 'Invalid email or password'}, 401);
       final svc = AuthService(storage: MemoryTokenStorage());
 
-      final ok = await svc.login(email: 'user@example.com', password: 'wrong');
+      final error = await svc.login(
+        email: 'user@example.com',
+        password: 'wrong',
+      );
 
-      expect(ok, isFalse);
+      expect(error, isNotNull);
+      expect(error, contains('Incorrect email or password'));
       expect(svc.isAuthenticated, isFalse);
       expect(ApiService.authToken, isNull);
     });
+
+    test('duplicate email registration returns specific message', () async {
+      mockJson({'detail': 'An account with this email already exists'}, 409);
+      final svc = AuthService(storage: MemoryTokenStorage());
+
+      final error = await svc.register(
+        name: 'Test',
+        email: 'user@example.com',
+        password: 'password123',
+        confirmPassword: 'password123',
+      );
+
+      expect(error, contains('already exists'));
+      expect(svc.isAuthenticated, isFalse);
+    });
+
+    test('422 validation error returns server message', () async {
+      mockJson({
+        'detail': [
+          {
+            'loc': ['body', 'email'],
+            'msg': 'value is not a valid email address',
+          },
+        ],
+      }, 422);
+      final svc = AuthService(storage: MemoryTokenStorage());
+
+      final error = await svc.register(
+        name: 'Test',
+        email: 'bad',
+        password: 'password123',
+        confirmPassword: 'password123',
+      );
+
+      expect(error, isNotNull);
+    });
+
+    test('500 server error returns generic message', () async {
+      mockJson({'detail': 'Internal Server Error'}, 500);
+      final svc = AuthService(storage: MemoryTokenStorage());
+
+      final error = await svc.login(
+        email: 'user@example.com',
+        password: 'password123',
+      );
+
+      expect(error, contains('Server error'));
+    });
+
+    test('network failure returns connectivity message', () async {
+      ApiService.client = MockClient(
+        (request) => throw http.ClientException('connection refused'),
+      );
+      final svc = AuthService(storage: MemoryTokenStorage());
+
+      final error = await svc.login(
+        email: 'user@example.com',
+        password: 'password123',
+      );
+
+      expect(error, contains('Cannot reach the server'));
+      expect(svc.isAuthenticated, isFalse);
+    });
+
+    test(
+      'malformed success response returns unexpected-response error',
+      () async {
+        mockJson({'unexpected': 'shape'});
+        final svc = AuthService(storage: MemoryTokenStorage());
+
+        final error = await svc.login(
+          email: 'user@example.com',
+          password: 'password123',
+        );
+
+        expect(error, contains('Unexpected response'));
+      },
+    );
   });
 
   group('session restore', () {

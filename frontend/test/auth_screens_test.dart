@@ -128,7 +128,10 @@ void main() {
       await tester.tap(find.text('LOG IN'));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Login failed'), findsOneWidget);
+      expect(
+        find.textContaining('Incorrect email or password'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('navigates to register screen', (tester) async {

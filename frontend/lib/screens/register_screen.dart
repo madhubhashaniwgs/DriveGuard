@@ -51,7 +51,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     });
 
     final auth = widget.auth ?? AuthService.instance;
-    final success = await auth.register(
+    final error = await auth.register(
       name: _nameController.text.trim(),
       email: _emailController.text.trim(),
       password: _passwordController.text,
@@ -60,7 +60,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     if (!mounted) return;
 
-    if (success) {
+    if (error == null) {
       setState(() => _isLoading = false);
       final callback = widget.onAuthenticated;
       if (callback != null) {
@@ -77,7 +77,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     setState(() {
       _isLoading = false;
-      _errorMessage = 'Registration failed. The email may already be in use.';
+      _errorMessage = error;
     });
   }
 

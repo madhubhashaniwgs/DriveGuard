@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
 import '../services/auth_service.dart';
+import 'landing_screen.dart';
 import '../models/trip_analytics_data.dart';
 import 'active_trip_screen.dart';
 import 'trip_history_screen.dart';
@@ -31,12 +32,19 @@ class _HomeScreenState extends State<HomeScreen> {
     AuthService.instance.addListener(_onAuthChanged);
   }
 
-  // If the session expires or is revoked while this screen is open,
-  // return to the unauthenticated flow.
+  // If the session ends (logout or expired/revoked token) while this
+  // screen is open, reset the navigation stack to the landing screen so
+  // the user lands on the unauthenticated flow and cannot go Back to Home.
   void _onAuthChanged() {
-    if (!AuthService.instance.isAuthenticated && mounted) {
-      Navigator.popUntil(context, (route) => route.isFirst);
-    }
+    if (AuthService.instance.isAuthenticated || !mounted) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const LandingScreen()),
+        (_) => false,
+      );
+    });
   }
 
   @override
@@ -129,9 +137,9 @@ class _HomeTabState extends State<_HomeTab> {
     );
 
     if (confirmed == true) {
+      // Navigation is handled by _onAuthChanged once the session
+      // state flips to unauthenticated.
       await AuthService.instance.logout();
-      if (!mounted) return;
-      Navigator.popUntil(context, (route) => route.isFirst);
     }
   }
 
