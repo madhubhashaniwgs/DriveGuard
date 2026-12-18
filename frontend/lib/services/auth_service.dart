@@ -12,17 +12,35 @@ abstract class TokenStorage {
 
 class SecureTokenStorage implements TokenStorage {
   static const _key = 'driveguard_auth_token';
+  static const _timeout = Duration(seconds: 3);
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
 
   @override
-  Future<String?> readToken() => _storage.read(key: _key);
+  Future<String?> readToken() async {
+    try {
+      return await _storage.read(key: _key).timeout(_timeout);
+    } catch (_) {
+      return null;
+    }
+  }
 
   @override
-  Future<void> writeToken(String token) =>
-      _storage.write(key: _key, value: token);
+  Future<void> writeToken(String token) async {
+    try {
+      await _storage.write(key: _key, value: token).timeout(_timeout);
+    } catch (_) {
+      // Persistence failure must not break the login flow.
+    }
+  }
 
   @override
-  Future<void> deleteToken() => _storage.delete(key: _key);
+  Future<void> deleteToken() async {
+    try {
+      await _storage.delete(key: _key).timeout(_timeout);
+    } catch (_) {
+      // Best-effort cleanup.
+    }
+  }
 }
 
 class MemoryTokenStorage implements TokenStorage {
@@ -81,12 +99,17 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  Future<bool> login({required String email, required String password}) async {
+  /// Returns null on success, or a user-friendly error message.
+  Future<String?> login({
+    required String email,
+    required String password,
+  }) async {
     final result = await ApiService.login(email: email, password: password);
     return _handleAuthResult(result);
   }
 
-  Future<bool> register({
+  /// Returns null on success, or a user-friendly error message.
+  Future<String?> register({
     required String name,
     required String email,
     required String password,
@@ -103,8 +126,17 @@ class AuthService extends ChangeNotifier {
 
   Future<void> logout() async {
     ApiService.onUnauthorized = null;
-    await _clearSession();
+    ApiService.authToken = null;
+    _isAuthenticated = false;
+    _user = null;
+    // Notify before touching storage so the UI always reacts to logout,
+    // even if the secure-storage plugin is slow or unavailable.
     notifyListeners();
+    try {
+      await _storage.deleteToken();
+    } catch (_) {
+      // Storage may be unavailable; the session is already cleared.
+    }
   }
 
   // Called by ApiService when a protected request returns 401.
@@ -117,23 +149,49 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> _handleAuthResult(Map<String, dynamic> result) async {
-    if (result['success'] != true) return false;
+  /// Returns null on success, or a user-friendly error message.
+  Future<String?> _handleAuthResult(Map<String, dynamic> result) async {
+    if (result['success'] == true) {
+      final data = result['data'];
+      if (data is Map<String, dynamic>) {
+        final token = data['token'];
+        if (token is String && token.isNotEmpty) {
+          ApiService.authToken = token;
+          ApiService.onUnauthorized = handleUnauthorized;
+          await _storage.writeToken(token);
 
-    final data = result['data'];
-    if (data is! Map<String, dynamic>) return false;
+          _user = _extractUser(data);
+          _isAuthenticated = true;
+          notifyListeners();
+          return null;
+        }
+      }
+      return 'Unexpected response from server.';
+    }
 
-    final token = data['token'];
-    if (token is! String || token.isEmpty) return false;
+    return _friendlyAuthError(result['message']);
+  }
 
-    ApiService.authToken = token;
-    ApiService.onUnauthorized = handleUnauthorized;
-    await _storage.writeToken(token);
+  // Convert raw API failure messages into user-friendly text without
+  // leaking internals. Backend "detail" strings are safe to show.
+  String _friendlyAuthError(Object? message) {
+    final raw = message?.toString() ?? '';
 
-    _user = _extractUser(data);
-    _isAuthenticated = true;
-    notifyListeners();
-    return true;
+    if (raw.contains('Invalid email or password')) {
+      return 'Incorrect email or password. Please try again.';
+    }
+    if (raw.contains('already exists')) {
+      return 'An account with this email already exists. Try logging in.';
+    }
+    if (raw.contains('timed out') || raw.contains('Cannot reach backend')) {
+      return 'Cannot reach the server. Check your internet connection '
+          'and try again.';
+    }
+    if (raw.contains('non-JSON') || raw.contains('HTTP ')) {
+      return 'Server error. Please try again later.';
+    }
+    if (raw.isNotEmpty) return raw;
+    return 'Something went wrong. Please try again.';
   }
 
   Map<String, dynamic>? _extractUser(dynamic data) {

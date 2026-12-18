@@ -46,14 +46,14 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     final auth = widget.auth ?? AuthService.instance;
-    final success = await auth.login(
+    final error = await auth.login(
       email: _emailController.text.trim(),
       password: _passwordController.text,
     );
 
     if (!mounted) return;
 
-    if (success) {
+    if (error == null) {
       setState(() => _isLoading = false);
       final callback = widget.onAuthenticated;
       if (callback != null) {
@@ -69,8 +69,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
     setState(() {
       _isLoading = false;
-      _errorMessage =
-          'Login failed. Check your email and password and try again.';
+      _errorMessage = error;
     });
   }
 
