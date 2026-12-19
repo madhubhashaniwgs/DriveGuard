@@ -14,6 +14,7 @@ from models.trip import TripCreate
 
 logger = logging.getLogger(__name__)
 N8N_WEBHOOK_URL = os.getenv("N8N_WEBHOOK_URL")
+N8N_WEBHOOK_SECRET = os.getenv("N8N_WEBHOOK_SECRET")
 
 router = APIRouter(
     prefix="/trips",
@@ -25,9 +26,21 @@ async def _send_n8n_notification(payload: dict):
     if not N8N_WEBHOOK_URL:
         raise RuntimeError("N8N_WEBHOOK_URL is not configured")
 
-    timeout = httpx.Timeout(5.0, connect=2.0)
+    if not N8N_WEBHOOK_SECRET:
+        raise RuntimeError("N8N_WEBHOOK_SECRET is not configured")
+
+    timeout = httpx.Timeout(10.0, connect=5.0)
+
+    headers = {
+        "X-DriveGuard-Secret": N8N_WEBHOOK_SECRET
+    }
+
     async with httpx.AsyncClient(timeout=timeout) as client:
-        response = await client.post(N8N_WEBHOOK_URL, json=payload)
+        response = await client.post(
+            N8N_WEBHOOK_URL,
+            json=payload,
+            headers=headers
+        )
         response.raise_for_status()
 
 
